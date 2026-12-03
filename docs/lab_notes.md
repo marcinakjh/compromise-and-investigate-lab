@@ -43,4 +43,20 @@ Why it matters: Sysmon records process creation, network connections, and file c
 
 Next: Install Winlogbeat on Windows Server and ship these events to Elasticsearch, so Windows and Suricata data appear side by side in Kibana.
 
-## 2026-12-03: Kibana reinstall,
+## 2026-12-03: Kibana reinstall, resolved
+
+Problem: Kibana failed to start after editing kibana.yml to add server.host and elasticsearch.hosts settings. Status showed "failed (exit code)" with no detail. Running Kibana manually from the wrong directory (my home folder instead of /usr/share/kibana) first threw a misleading EACCES error on /home/labadmin/package.json, which wasted time before I found the real problem.
+
+Root cause: dpkg tracks kibana.yml as a conffile and refuses to overwrite it on reinstall if it detects local changes, even across a full purge (sudo apt-get purge kibana) and reinstall. My edited, broken file kept surviving every "fresh" install, so every attempt to fix it by reinstalling just restored the same bad file.
+
+Fix: Deleted kibana.yml directly (sudo rm -f /etc/kibana/kibana.yml) rather than editing it, then confirmed dpkg --configure kibana would not recreate it (it reported the package as already configured). Pulled a clean copy directly out of the package's own .deb file instead:
+- apt-get download kibana
+- dpkg-deb -x kibana_*.deb extracted
+- copied extracted/etc/kibana/kibana.yml into place
+- reset ownership to root:kibana and permissions to 660
+
+Made only the one edit needed (server.host: "0.0.0.0") and left elasticsearch.hosts alone, letting the enrollment process configure that connection itself rather than hand-editing it again.
+
+Result: Kibana working and reachable. Logged in successfully as elastic. Confirmed old Suricata alert data (from before the reinstall) was still intact and visible in the dashboard, so the whole episode only affected Kibana's own config, not Elasticsearch's indexed data.
+
+Lesson: dpkg's conffile protection is the real explanation for why "reinstalling" didn't fix a broken config file, since a purge and reinstall doesn't guarantee a clean file if dpkg thinks you modified it. Also, a frozen terminal inside a VM doesn't necessarily mean the VM itself is frozen. Try a second, independent connection before resetting or restarting anything.
